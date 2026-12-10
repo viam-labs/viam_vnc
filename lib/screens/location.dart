@@ -1,15 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:viam_sdk/protos/app/app.dart';
-import 'package:viam_sdk/viam_sdk.dart';
 
+import '../filter.dart';
+import '../session.dart';
 import 'robot.dart';
 
 class LocationScreen extends StatefulWidget {
-  final Viam _viam;
+  final ViamSession _session;
   final Location location;
-  final List<Location> locations;
+  final List<Location> allLocations;
 
-  const LocationScreen(this._viam, this.location, this.locations, {super.key});
+  const LocationScreen(
+    this._session,
+    this.location,
+    this.allLocations, {
+    super.key,
+  });
 
   @override
   State<StatefulWidget> createState() => _LocationState();
@@ -17,70 +23,99 @@ class LocationScreen extends StatefulWidget {
 
 class _LocationState extends State<LocationScreen> {
   bool _isLoading = true;
+  Object? _error;
   List<Robot> robots = [];
+
+  List<Location> get _children =>
+      widget.allLocations
+          .where((loc) => loc.parentLocationId == widget.location.id)
+          .toList();
+
+  final _filter = TextEditingController();
 
   @override
   void initState() {
     super.initState();
+    _filter.addListener(() => setState(() {}));
     _initState();
   }
 
+  @override
+  void dispose() {
+    _filter.dispose();
+    super.dispose();
+  }
+
   Future<void> _initState() async {
-    final robots = await widget._viam.appClient.listRobots(widget.location.id);
-    robots.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     setState(() {
-      this.robots = robots;
-      _isLoading = false;
+      _isLoading = true;
+      _error = null;
     });
+    try {
+      final robots = await widget._session.run(
+        (viam) => viam.appClient.listRobots(widget.location.id),
+      );
+      robots.sort(
+        (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+      );
+      setState(() {
+        this.robots = robots;
+        _isLoading = false;
+      });
+    } on SessionExpiredException {
+      if (mounted) await showSessionExpired(context);
+    } catch (err) {
+      setState(() {
+        _error = err;
+        _isLoading = false;
+      });
+    }
   }
 
   void _navigateToLocation(Location location) {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder:
-            (_) => LocationScreen(
-              widget._viam,
-              location,
-              widget.locations
-                  .where((loc) => loc.parentLocationId == location.id)
-                  .toList(),
-            ),
+            (_) =>
+                LocationScreen(widget._session, location, widget.allLocations),
       ),
     );
   }
 
   void _navigateToRobot(Robot robot) {
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute(builder: (_) => RobotScreen(widget._viam, robot)));
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => RobotScreen(widget._session, robot)),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final query = _filter.text;
     return Scaffold(
       appBar: AppBar(title: Text(widget.location.name)),
       body:
           _isLoading
               ? const Center(child: CircularProgressIndicator.adaptive())
-              : ListView.builder(
-                itemCount: widget.locations.length + robots.length,
-                itemBuilder: (_, index) {
-                  if (index < widget.locations.length) {
-                    final location = widget.locations[index];
-                    return ListTile(
-                      title: Text(location.name),
-                      onTap: () => _navigateToLocation(location),
-                      trailing: Icon(Icons.chevron_right),
-                    );
-                  } else {
-                    final robotIndex = index - widget.locations.length;
-                    final robot = robots[robotIndex];
-                    return ListTile(
-                      title: Text(robot.name),
-                      onTap: () => _navigateToRobot(robot),
-                    );
-                  }
-                },
+              : _error != null
+              ? LoadError(_error!, onRetry: _initState)
+              : FilteredList(
+                controller: _filter,
+                hint: 'Filter locations and machines',
+                items: [
+                  for (final location in _children)
+                    if (matchesFilter(location.name, query))
+                      FilterItem(
+                        location.name,
+                        hasChildren: true,
+                        onTap: () => _navigateToLocation(location),
+                      ),
+                  for (final robot in robots)
+                    if (matchesFilter(robot.name, query))
+                      FilterItem(
+                        robot.name,
+                        onTap: () => _navigateToRobot(robot),
+                      ),
+                ],
               ),
     );
   }

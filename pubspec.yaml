@@ -1,7 +1,7 @@
 name: viam_vnc
 description: "A VNC viewer for Viam machines"
 publish_to: "none"
-version: 0.1.7+8
+version: 0.2.0+9
 
 environment:
   sdk: ^3.7.0
@@ -10,7 +10,8 @@ dependencies:
   flutter:
     sdk: flutter
   window_manager: ^0.5.1
-  viam_sdk: ^0.12.0
+  viam_sdk: ^0.25.1
+  grpc: ^4.0.1
   path_provider: ^2.1.5
   flutter_rfb: ^0.6.2
   url_launcher: ^6.3.1
