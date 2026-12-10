@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:viam_sdk/protos/app/app.dart';
-import 'package:viam_sdk/viam_sdk.dart';
 
+import '../session.dart';
 import 'robot.dart';
 
 class LocationScreen extends StatefulWidget {
-  final Viam _viam;
+  final ViamSession _session;
   final Location location;
   final List<Location> allLocations;
 
   const LocationScreen(
-    this._viam,
+    this._session,
     this.location,
     this.allLocations, {
     super.key,
@@ -22,6 +22,7 @@ class LocationScreen extends StatefulWidget {
 
 class _LocationState extends State<LocationScreen> {
   bool _isLoading = true;
+  Object? _error;
   List<Robot> robots = [];
 
   List<Location> get _children =>
@@ -36,27 +37,45 @@ class _LocationState extends State<LocationScreen> {
   }
 
   Future<void> _initState() async {
-    final robots = await widget._viam.appClient.listRobots(widget.location.id);
-    robots.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     setState(() {
-      this.robots = robots;
-      _isLoading = false;
+      _isLoading = true;
+      _error = null;
     });
+    try {
+      final robots = await widget._session.run(
+        (viam) => viam.appClient.listRobots(widget.location.id),
+      );
+      robots.sort(
+        (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+      );
+      setState(() {
+        this.robots = robots;
+        _isLoading = false;
+      });
+    } on SessionExpiredException {
+      if (mounted) await showSessionExpired(context);
+    } catch (err) {
+      setState(() {
+        _error = err;
+        _isLoading = false;
+      });
+    }
   }
 
   void _navigateToLocation(Location location) {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder:
-            (_) => LocationScreen(widget._viam, location, widget.allLocations),
+            (_) =>
+                LocationScreen(widget._session, location, widget.allLocations),
       ),
     );
   }
 
   void _navigateToRobot(Robot robot) {
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute(builder: (_) => RobotScreen(widget._viam, robot)));
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => RobotScreen(widget._session, robot)),
+    );
   }
 
   @override
@@ -67,6 +86,8 @@ class _LocationState extends State<LocationScreen> {
       body:
           _isLoading
               ? const Center(child: CircularProgressIndicator.adaptive())
+              : _error != null
+              ? LoadError(_error!, onRetry: _initState)
               : ListView.builder(
                 itemCount: children.length + robots.length,
                 itemBuilder: (_, index) {

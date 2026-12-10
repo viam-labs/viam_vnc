@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:viam_sdk/protos/app/app.dart';
-import 'package:viam_sdk/viam_sdk.dart';
 
+import '../session.dart';
 import 'list_locations.dart';
 import 'settings.dart';
 
 class ListOrgsScreen extends StatefulWidget {
-  final Viam _viam;
+  final ViamSession _session;
 
-  const ListOrgsScreen(this._viam, {super.key});
+  const ListOrgsScreen(this._session, {super.key});
 
   @override
   State<StatefulWidget> createState() => _ListOrgsState();
@@ -16,6 +16,7 @@ class ListOrgsScreen extends StatefulWidget {
 
 class _ListOrgsState extends State<ListOrgsScreen> {
   bool _isLoading = true;
+  Object? _error;
   List<Organization> organizations = [];
   bool _showSettings = false;
 
@@ -26,20 +27,37 @@ class _ListOrgsState extends State<ListOrgsScreen> {
   }
 
   Future<void> _initState() async {
-    final orgs = await widget._viam.appClient.listOrganizations();
-    orgs.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     setState(() {
-      organizations = orgs;
-      _isLoading = false;
+      _isLoading = true;
+      _error = null;
     });
-    if (orgs.length == 1) {
-      return _navigateToOrg(orgs.first);
+    try {
+      final orgs = await widget._session.run(
+        (viam) => viam.appClient.listOrganizations(),
+      );
+      orgs.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      setState(() {
+        organizations = orgs;
+        _isLoading = false;
+      });
+      if (orgs.length == 1) {
+        return _navigateToOrg(orgs.first);
+      }
+    } on SessionExpiredException {
+      if (mounted) await showSessionExpired(context);
+    } catch (err) {
+      setState(() {
+        _error = err;
+        _isLoading = false;
+      });
     }
   }
 
   void _navigateToOrg(Organization org) {
     Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => ListLocationsScreen(widget._viam, org)),
+      MaterialPageRoute(
+        builder: (_) => ListLocationsScreen(widget._session, org),
+      ),
     );
   }
 
@@ -73,6 +91,8 @@ class _ListOrgsState extends State<ListOrgsScreen> {
         children: [
           _isLoading
               ? const Center(child: CircularProgressIndicator.adaptive())
+              : _error != null
+              ? LoadError(_error!, onRetry: _initState)
               : ListView.builder(
                 itemCount: organizations.length,
                 itemBuilder: (_, index) {

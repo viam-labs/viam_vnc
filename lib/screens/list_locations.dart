@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:viam_sdk/protos/app/app.dart';
-import 'package:viam_sdk/viam_sdk.dart';
 
+import '../session.dart';
 import 'location.dart';
 
 class ListLocationsScreen extends StatefulWidget {
-  final Viam _viam;
+  final ViamSession _session;
   final Organization org;
 
-  const ListLocationsScreen(this._viam, this.org, {super.key});
+  const ListLocationsScreen(this._session, this.org, {super.key});
 
   @override
   State<StatefulWidget> createState() => _ListLocationsState();
@@ -16,6 +16,7 @@ class ListLocationsScreen extends StatefulWidget {
 
 class _ListLocationsState extends State<ListLocationsScreen> {
   bool _isLoading = true;
+  Object? _error;
 
   List<Location> locations = [];
   List<Location> parentLocations = [];
@@ -27,34 +28,50 @@ class _ListLocationsState extends State<ListLocationsScreen> {
   }
 
   Future<void> _initState() async {
-    final locations = await widget._viam.appClient.listLocations(widget.org.id);
-    locations.sort(
-      (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
-    );
     setState(() {
-      this.locations = locations;
-      // A location is top-level if it has no parent, or if its parent is not
-      // visible to this user (e.g. access granted only to a nested location).
-      final ids = locations.map((loc) => loc.id).toSet();
-      parentLocations =
-          locations
-              .where(
-                (loc) =>
-                    loc.parentLocationId.isEmpty ||
-                    !ids.contains(loc.parentLocationId),
-              )
-              .toList();
-      _isLoading = false;
+      _isLoading = true;
+      _error = null;
     });
-    if (locations.length == 1) {
-      return _navigateToLocation(locations.first);
+    try {
+      final locations = await widget._session.run(
+        (viam) => viam.appClient.listLocations(widget.org.id),
+      );
+      locations.sort(
+        (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+      );
+      setState(() {
+        this.locations = locations;
+        // A location is top-level if it has no parent, or if its parent is
+        // not visible to this user (e.g. access granted only to a nested
+        // location).
+        final ids = locations.map((loc) => loc.id).toSet();
+        parentLocations =
+            locations
+                .where(
+                  (loc) =>
+                      loc.parentLocationId.isEmpty ||
+                      !ids.contains(loc.parentLocationId),
+                )
+                .toList();
+        _isLoading = false;
+      });
+      if (locations.length == 1) {
+        return _navigateToLocation(locations.first);
+      }
+    } on SessionExpiredException {
+      if (mounted) await showSessionExpired(context);
+    } catch (err) {
+      setState(() {
+        _error = err;
+        _isLoading = false;
+      });
     }
   }
 
   void _navigateToLocation(Location location) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => LocationScreen(widget._viam, location, locations),
+        builder: (_) => LocationScreen(widget._session, location, locations),
       ),
     );
   }
@@ -73,6 +90,8 @@ class _ListLocationsState extends State<ListLocationsScreen> {
       body:
           _isLoading
               ? const Center(child: CircularProgressIndicator.adaptive())
+              : _error != null
+              ? LoadError(_error!, onRetry: _initState)
               : ListView.builder(
                 itemCount: parentLocations.length,
                 itemBuilder: (_, index) {
