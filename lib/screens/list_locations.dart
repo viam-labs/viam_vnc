@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:viam_sdk/protos/app/app.dart';
 
+import '../filter.dart';
 import '../session.dart';
 import 'location.dart';
 
@@ -21,10 +22,19 @@ class _ListLocationsState extends State<ListLocationsScreen> {
   List<Location> locations = [];
   List<Location> parentLocations = [];
 
+  final _filter = TextEditingController();
+
   @override
   void initState() {
     super.initState();
+    _filter.addListener(() => setState(() {}));
     _initState();
+  }
+
+  @override
+  void dispose() {
+    _filter.dispose();
+    super.dispose();
   }
 
   Future<void> _initState() async {
@@ -68,6 +78,38 @@ class _ListLocationsState extends State<ListLocationsScreen> {
     }
   }
 
+  /// The names of [location]'s ancestors, outermost first, joined by ›.
+  /// Null for a top-level location.
+  String? _parentPath(Location location) {
+    final byId = {for (final loc in locations) loc.id: loc};
+    final names = <String>[];
+    var parent = byId[location.parentLocationId];
+    while (parent != null && names.length < locations.length) {
+      names.insert(0, parent.name);
+      parent = byId[parent.parentLocationId];
+    }
+    return names.isEmpty ? null : names.join(' › ');
+  }
+
+  /// With no filter, the top-level locations. With a filter, every matching
+  /// location at any depth, with its parents shown underneath.
+  List<FilterItem> _items() {
+    final query = _filter.text.trim();
+    final shown =
+        query.isEmpty
+            ? parentLocations
+            : locations.where((loc) => matchesFilter(loc.name, query));
+    return [
+      for (final loc in shown)
+        FilterItem(
+          loc.name,
+          subtitle: query.isEmpty ? null : _parentPath(loc),
+          hasChildren: true,
+          onTap: () => _navigateToLocation(loc),
+        ),
+    ];
+  }
+
   void _navigateToLocation(Location location) {
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -92,16 +134,10 @@ class _ListLocationsState extends State<ListLocationsScreen> {
               ? const Center(child: CircularProgressIndicator.adaptive())
               : _error != null
               ? LoadError(_error!, onRetry: _initState)
-              : ListView.builder(
-                itemCount: parentLocations.length,
-                itemBuilder: (_, index) {
-                  final location = parentLocations[index];
-                  return ListTile(
-                    title: Text(location.name),
-                    onTap: () => _navigateToLocation(location),
-                    trailing: const Icon(Icons.chevron_right),
-                  );
-                },
+              : FilteredList(
+                controller: _filter,
+                hint: 'Filter locations, including nested ones',
+                items: _items(),
               ),
     );
   }

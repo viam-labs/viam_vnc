@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:viam_sdk/protos/app/app.dart';
 
+import '../filter.dart';
 import '../session.dart';
 import 'robot.dart';
 
@@ -30,10 +31,19 @@ class _LocationState extends State<LocationScreen> {
           .where((loc) => loc.parentLocationId == widget.location.id)
           .toList();
 
+  final _filter = TextEditingController();
+
   @override
   void initState() {
     super.initState();
+    _filter.addListener(() => setState(() {}));
     _initState();
+  }
+
+  @override
+  void dispose() {
+    _filter.dispose();
+    super.dispose();
   }
 
   Future<void> _initState() async {
@@ -80,7 +90,7 @@ class _LocationState extends State<LocationScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final children = _children;
+    final query = _filter.text;
     return Scaffold(
       appBar: AppBar(title: Text(widget.location.name)),
       body:
@@ -88,25 +98,24 @@ class _LocationState extends State<LocationScreen> {
               ? const Center(child: CircularProgressIndicator.adaptive())
               : _error != null
               ? LoadError(_error!, onRetry: _initState)
-              : ListView.builder(
-                itemCount: children.length + robots.length,
-                itemBuilder: (_, index) {
-                  if (index < children.length) {
-                    final location = children[index];
-                    return ListTile(
-                      title: Text(location.name),
-                      onTap: () => _navigateToLocation(location),
-                      trailing: Icon(Icons.chevron_right),
-                    );
-                  } else {
-                    final robotIndex = index - children.length;
-                    final robot = robots[robotIndex];
-                    return ListTile(
-                      title: Text(robot.name),
-                      onTap: () => _navigateToRobot(robot),
-                    );
-                  }
-                },
+              : FilteredList(
+                controller: _filter,
+                hint: 'Filter locations and machines',
+                items: [
+                  for (final location in _children)
+                    if (matchesFilter(location.name, query))
+                      FilterItem(
+                        location.name,
+                        hasChildren: true,
+                        onTap: () => _navigateToLocation(location),
+                      ),
+                  for (final robot in robots)
+                    if (matchesFilter(robot.name, query))
+                      FilterItem(
+                        robot.name,
+                        onTap: () => _navigateToRobot(robot),
+                      ),
+                ],
               ),
     );
   }

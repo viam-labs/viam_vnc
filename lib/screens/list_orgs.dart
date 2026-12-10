@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:viam_sdk/protos/app/app.dart';
 
+import '../filter.dart';
 import '../session.dart';
 import 'list_locations.dart';
 import 'settings.dart';
@@ -20,10 +21,19 @@ class _ListOrgsState extends State<ListOrgsScreen> {
   List<Organization> organizations = [];
   bool _showSettings = false;
 
+  final _filter = TextEditingController();
+
   @override
   void initState() {
     super.initState();
+    _filter.addListener(() => setState(() {}));
     _initState();
+  }
+
+  @override
+  void dispose() {
+    _filter.dispose();
+    super.dispose();
   }
 
   Future<void> _initState() async {
@@ -93,16 +103,18 @@ class _ListOrgsState extends State<ListOrgsScreen> {
               ? const Center(child: CircularProgressIndicator.adaptive())
               : _error != null
               ? LoadError(_error!, onRetry: _initState)
-              : ListView.builder(
-                itemCount: organizations.length,
-                itemBuilder: (_, index) {
-                  final org = organizations[index];
-                  return ListTile(
-                    title: Text(org.name),
-                    onTap: () => _navigateToOrg(org),
-                    trailing: const Icon(Icons.chevron_right),
-                  );
-                },
+              : FilteredList(
+                controller: _filter,
+                hint: 'Filter organizations',
+                items: [
+                  for (final org in organizations)
+                    if (matchesFilter(org.name, _filter.text))
+                      FilterItem(
+                        org.name,
+                        hasChildren: true,
+                        onTap: () => _navigateToOrg(org),
+                      ),
+                ],
               ),
           if (_showSettings)
             Center(
