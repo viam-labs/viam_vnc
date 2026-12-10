@@ -8,14 +8,14 @@ import 'package:viam_sdk/viam_sdk.dart';
 
 import 'screens/login.dart';
 
-/// Thrown when the Viam login can't be renewed and the user must log in again.
+/// Thrown when the user is no longer logged in to Viam: the login expired and
+/// couldn't be renewed, or the user logged out with `viam logout`.
 class SessionExpiredException implements Exception {
   const SessionExpiredException();
 
   @override
   String toString() =>
-      'Your Viam login has expired and could not be renewed. '
-      'Please log in again.';
+      "You're no longer logged in to Viam. Please log in again.";
 }
 
 /// The app's connection to Viam, kept on a current access token.
@@ -118,6 +118,11 @@ Future<String?> _obtainToken(String viamCLI) async {
   return renewed;
 }
 
+/// Whether the CLI still has a saved login. `viam logout` removes it, and so
+/// does a failed attempt to renew an expired login.
+Future<bool> isLoggedIn(String viamCLI) async =>
+    await _printAccessToken(viamCLI) != null;
+
 Future<String?> _printAccessToken(String viamCLI) async {
   final result = await Process.run(viamCLI, ['login', 'print-access-token']);
   if (result.exitCode != 0) {
@@ -154,7 +159,7 @@ Future<void> showSessionExpired(BuildContext context) async {
     barrierDismissible: false,
     builder:
         (dialogContext) => AlertDialog(
-          title: const Text('Login expired'),
+          title: const Text('Logged out of Viam'),
           content: Text(const SessionExpiredException().toString()),
           actions: [
             TextButton(

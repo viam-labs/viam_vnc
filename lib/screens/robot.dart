@@ -194,16 +194,23 @@ class _RobotState extends State<RobotScreen> with WindowListener {
     setState(() {
       tunnelProc = proc;
     });
-    // If the tunnel exits before connecting (for example, the CLI's login
-    // can't be renewed), stop waiting and show the error.
-    proc.exitCode.then((code) {
-      if (mounted &&
-          identical(proc, tunnelProc) &&
-          _state == _State.connecting) {
-        errLog("Tunnel exited with code $code before connecting.");
-        setState(() {
-          _state = _State.error;
-        });
+    // If the tunnel exits before connecting, stop waiting and show the error.
+    // The most likely cause is that the CLI is no longer logged in (after
+    // `viam logout`, or a login it couldn't renew): then ask the user to log
+    // in again.
+    proc.exitCode.then((code) async {
+      bool stillWaiting() =>
+          mounted && identical(proc, tunnelProc) && _state == _State.connecting;
+      if (!stillWaiting()) return;
+      final loggedIn = await isLoggedIn(viamCLI);
+      if (!stillWaiting()) return;
+      errLog("Tunnel exited with code $code before connecting.");
+      setState(() {
+        _state = _State.error;
+      });
+      if (!loggedIn && mounted) {
+        errLog(const SessionExpiredException().toString());
+        await showSessionExpired(this.context);
       }
     });
     tunnelProc!.stdout.transform(utf8.decoder).forEach((log) {
