@@ -33,8 +33,17 @@ class _ListLocationsState extends State<ListLocationsScreen> {
     );
     setState(() {
       this.locations = locations;
+      // A location is top-level if it has no parent, or if its parent is not
+      // visible to this user (e.g. access granted only to a nested location).
+      final ids = locations.map((loc) => loc.id).toSet();
       parentLocations =
-          locations.where((loc) => loc.parentLocationId.isEmpty).toList();
+          locations
+              .where(
+                (loc) =>
+                    loc.parentLocationId.isEmpty ||
+                    !ids.contains(loc.parentLocationId),
+              )
+              .toList();
       _isLoading = false;
     });
     if (locations.length == 1) {
@@ -45,14 +54,7 @@ class _ListLocationsState extends State<ListLocationsScreen> {
   void _navigateToLocation(Location location) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder:
-            (_) => LocationScreen(
-              widget._viam,
-              location,
-              locations
-                  .where((loc) => loc.parentLocationId == location.id)
-                  .toList(),
-            ),
+        builder: (_) => LocationScreen(widget._viam, location, locations),
       ),
     );
   }

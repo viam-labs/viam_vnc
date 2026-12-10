@@ -7,9 +7,14 @@ import 'robot.dart';
 class LocationScreen extends StatefulWidget {
   final Viam _viam;
   final Location location;
-  final List<Location> locations;
+  final List<Location> allLocations;
 
-  const LocationScreen(this._viam, this.location, this.locations, {super.key});
+  const LocationScreen(
+    this._viam,
+    this.location,
+    this.allLocations, {
+    super.key,
+  });
 
   @override
   State<StatefulWidget> createState() => _LocationState();
@@ -18,6 +23,11 @@ class LocationScreen extends StatefulWidget {
 class _LocationState extends State<LocationScreen> {
   bool _isLoading = true;
   List<Robot> robots = [];
+
+  List<Location> get _children =>
+      widget.allLocations
+          .where((loc) => loc.parentLocationId == widget.location.id)
+          .toList();
 
   @override
   void initState() {
@@ -38,13 +48,7 @@ class _LocationState extends State<LocationScreen> {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder:
-            (_) => LocationScreen(
-              widget._viam,
-              location,
-              widget.locations
-                  .where((loc) => loc.parentLocationId == location.id)
-                  .toList(),
-            ),
+            (_) => LocationScreen(widget._viam, location, widget.allLocations),
       ),
     );
   }
@@ -57,23 +61,24 @@ class _LocationState extends State<LocationScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final children = _children;
     return Scaffold(
       appBar: AppBar(title: Text(widget.location.name)),
       body:
           _isLoading
               ? const Center(child: CircularProgressIndicator.adaptive())
               : ListView.builder(
-                itemCount: widget.locations.length + robots.length,
+                itemCount: children.length + robots.length,
                 itemBuilder: (_, index) {
-                  if (index < widget.locations.length) {
-                    final location = widget.locations[index];
+                  if (index < children.length) {
+                    final location = children[index];
                     return ListTile(
                       title: Text(location.name),
                       onTap: () => _navigateToLocation(location),
                       trailing: Icon(Icons.chevron_right),
                     );
                   } else {
-                    final robotIndex = index - widget.locations.length;
+                    final robotIndex = index - children.length;
                     final robot = robots[robotIndex];
                     return ListTile(
                       title: Text(robot.name),
