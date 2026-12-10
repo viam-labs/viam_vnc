@@ -67,6 +67,9 @@ build_linux:
 # Both package_deb and package_rpm depend on this target.
 .PHONY: _linux_stage
 _linux_stage: build_linux
+	# Start from an empty stage so files from an earlier build can't linger
+	# (cp -r of DEBIAN into an existing DEBIAN would nest it instead).
+	rm -rf $(DEB_STAGE)
 	# ── /opt/viam_vnc (application files) ──
 	mkdir -p $(DEB_STAGE)/opt/viam_vnc/data \
 	         $(DEB_STAGE)/opt/viam_vnc/lib
