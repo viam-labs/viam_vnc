@@ -4,7 +4,7 @@ ifeq ($(OS),Windows_NT)
 	PLATFORM := windows
 endif
 
-VERSION     := 0.1.6
+VERSION     := 0.2.0
 RELEASE     := 0
 BUNDLE_DIR  := build/linux/x64/release/bundle
 PKG_STAGE   := build/linux/packaging
