@@ -10,6 +10,9 @@ BUNDLE_DIR  := build/linux/x64/release/bundle
 PKG_STAGE   := build/linux/packaging
 RPM_ROOT    := $(PKG_STAGE)/rpm
 DEB_STAGE   := $(PKG_STAGE)/deb
+# Extra rpmbuild flags. CI on Ubuntu passes --nodeps: its rpm database is
+# empty, so rpmbuild can't see the apt-installed patchelf in BuildRequires.
+RPMBUILD_FLAGS ?=
 
 .PHONY: build_macos
 build_macos:
@@ -106,10 +109,11 @@ package_deb: _linux_stage
 .PHONY: package_rpm
 package_rpm: _linux_stage
 	# Set up rpmbuild tree pointing at our staged DEB tree as the sysroot
-	mkdir -p $(RPM_ROOT)/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+	mkdir -p $(RPM_ROOT)/BUILD $(RPM_ROOT)/RPMS $(RPM_ROOT)/SOURCES \
+	         $(RPM_ROOT)/SPECS $(RPM_ROOT)/SRPMS
 	cp linux/packaging/viam_vnc.spec $(RPM_ROOT)/SPECS/viam_vnc.spec
 	# Override _topdir so the spec can find the bundle via relative path
-	rpmbuild -bb \
+	rpmbuild -bb $(RPMBUILD_FLAGS) \
 	    --define "_topdir $(CURDIR)/$(RPM_ROOT)" \
 	    --define "_bundle_dir $(CURDIR)/$(BUNDLE_DIR)" \
 	    --define "pkg_version $(VERSION)" \
