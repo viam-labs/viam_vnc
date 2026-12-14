@@ -6,16 +6,16 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart';
 import 'package:viam_sdk/protos/app/app.dart';
 import 'package:viam_sdk/src/utils.dart'; // ignore: implementation_imports
-import 'package:viam_sdk/viam_sdk.dart' hide Switch;
 import 'package:window_manager/window_manager.dart';
 
 import '../helpers.dart';
+import '../session.dart';
 
 class RobotScreen extends StatefulWidget {
-  final Viam _viam;
+  final ViamSession _session;
   final Robot robot;
 
-  const RobotScreen(this._viam, this.robot, {super.key});
+  const RobotScreen(this._session, this.robot, {super.key});
 
   @override
   State<StatefulWidget> createState() => _RobotState();
@@ -58,6 +58,23 @@ class _RobotState extends State<RobotScreen> with WindowListener {
   _VncConfig? _vncConfig;
 
   Future<void> start() async {
+    try {
+      await _connect();
+    } on SessionExpiredException catch (err) {
+      errLog(err.toString());
+      setState(() {
+        _state = _State.error;
+      });
+      if (mounted) await showSessionExpired(this.context);
+    } catch (err) {
+      errLog(err.toString());
+      setState(() {
+        _state = _State.error;
+      });
+    }
+  }
+
+  Future<void> _connect() async {
     setState(() {
       _state = _State.connecting;
     });
@@ -74,7 +91,9 @@ class _RobotState extends State<RobotScreen> with WindowListener {
         "DEBUG: Getting main part for machine with ID: ${widget.robot.id} ...",
       );
     }
-    final parts = await widget._viam.appClient.listRobotParts(widget.robot.id);
+    final parts = await widget._session.run(
+      (viam) => viam.appClient.listRobotParts(widget.robot.id),
+    );
     if (_debugMode) {
       stdLog("DEBUG: Got all parts, filtering for main...");
     }
@@ -107,6 +126,8 @@ class _RobotState extends State<RobotScreen> with WindowListener {
       setState(() {
         _vncConfig = config;
       });
+    } on SessionExpiredException {
+      rethrow;
     } catch (err) {
       errLog(err.toString());
       setState(() {
@@ -116,8 +137,11 @@ class _RobotState extends State<RobotScreen> with WindowListener {
     }
 
     await startTunnel(viamCLI, mainPart);
-    while (_state != _State.connected) {
+    while (_state == _State.connecting) {
       await Future.delayed(Duration(milliseconds: 100));
+    }
+    if (_state != _State.connected) {
+      return;
     }
 
     stdLog("Connected! Starting VNC viewer...");
@@ -166,9 +190,28 @@ class _RobotState extends State<RobotScreen> with WindowListener {
     stdLog("Starting tunnel to machine...");
     stdLog(tunnelCmd!);
 
-    tunnelProc = await Process.start(viamCLI, args, runInShell: false);
+    final proc = await Process.start(viamCLI, args, runInShell: false);
     setState(() {
-      tunnelProc = tunnelProc;
+      tunnelProc = proc;
+    });
+    // If the tunnel exits before connecting, stop waiting and show the error.
+    // The most likely cause is that the CLI is no longer logged in (after
+    // `viam logout`, or a login it couldn't renew): then ask the user to log
+    // in again.
+    proc.exitCode.then((code) async {
+      bool stillWaiting() =>
+          mounted && identical(proc, tunnelProc) && _state == _State.connecting;
+      if (!stillWaiting()) return;
+      final loggedIn = await isLoggedIn(viamCLI);
+      if (!stillWaiting()) return;
+      errLog("Tunnel exited with code $code before connecting.");
+      setState(() {
+        _state = _State.error;
+      });
+      if (!loggedIn && mounted) {
+        errLog(const SessionExpiredException().toString());
+        await showSessionExpired(this.context);
+      }
     });
     tunnelProc!.stdout.transform(utf8.decoder).forEach((log) {
       if (log.contains("tunneling connections from local port")) {
@@ -372,7 +415,9 @@ class _RobotState extends State<RobotScreen> with WindowListener {
   }
 
   Future<Map<String, dynamic>> _getFragmentConfig(String id) async {
-    final fragment = await widget._viam.appClient.getFragment(id);
+    final fragment = await widget._session.run(
+      (viam) => viam.appClient.getFragment(id),
+    );
     final configStruct = fragment.fragment;
     return StructUtils(configStruct).toMap();
   }
@@ -565,6 +610,7 @@ class _RobotState extends State<RobotScreen> with WindowListener {
               ),
             ),
           ),
+          TextButton(onPressed: start, child: Text("Try again")),
         ];
     }
     body.add(

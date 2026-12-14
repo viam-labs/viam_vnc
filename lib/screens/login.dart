@@ -2,9 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:viam_sdk/viam_sdk.dart';
 
 import '../helpers.dart';
+import '../session.dart';
 import 'list_orgs.dart';
 import 'settings.dart';
 
@@ -56,13 +56,14 @@ class _LoginState extends State<LoginScreen> {
     setState(() {
       loadingText = "Checking if logged in...";
     });
-    final process = await Process.run(viamCLI, ["login", "print-access-token"]);
-    if (process.exitCode != 0) {
+    // Renews an expired login with the CLI's refresh token if it can.
+    final session = await ViamSession.start(viamCLI);
+    if (session == null) {
       setState(() {
         _isLoading = false;
       });
     } else {
-      navigateToOrgs();
+      navigateToOrgs(session);
     }
   }
 
@@ -81,8 +82,10 @@ class _LoginState extends State<LoginScreen> {
         errorText += event;
       });
     });
-    if (await process.exitCode == 0) {
-      navigateToOrgs();
+    final session =
+        await process.exitCode == 0 ? await ViamSession.start(viamCLI) : null;
+    if (session != null) {
+      navigateToOrgs(session);
     } else {
       setState(() {
         _isLoading = false;
@@ -91,13 +94,11 @@ class _LoginState extends State<LoginScreen> {
     }
   }
 
-  void navigateToOrgs() {
-    final process = Process.runSync(viamCLI, ["login", "print-access-token"]);
-    final accessToken = process.stdout.toString();
-    final viam = Viam.withAccessToken(accessToken);
-    Navigator.of(
-      context,
-    ).pushReplacement(MaterialPageRoute(builder: (_) => ListOrgsScreen(viam)));
+  void navigateToOrgs(ViamSession session) {
+    if (!mounted) return;
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => ListOrgsScreen(session)),
+    );
   }
 
   Future<void> showSettings(BuildContext context) async {

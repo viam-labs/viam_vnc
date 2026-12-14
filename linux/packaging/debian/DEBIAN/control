@@ -3,7 +3,7 @@ Version: 0.1.6-0
 Architecture: amd64
 Maintainer: Viam <support@viam.com>
 Installed-Size: 65536
-Depends: libgtk-3-0, libglib2.0-0, libgdk-pixbuf-2.0-0, xdg-utils
+Depends: libgtk-3-0, libglib2.0-0, libgdk-pixbuf-2.0-0, libpulse0, xdg-utils
 Section: net
 Priority: optional
 Homepage: https://www.viam.com

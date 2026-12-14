@@ -1,0 +1,56 @@
+name: Release Linux packages
+
+# Builds the .deb and .rpm and attaches them to a GitHub release when it is
+# published. Run it by hand to rebuild the packages for an existing release.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and attach packages to, for example v0.2.0"
+        required: true
+
+jobs:
+  linux:
+    # The oldest supported Ubuntu, so the binaries link against an older glibc
+    # and also run on older distributions (for example Debian 12).
+    runs-on: ubuntu-22.04
+
+    permissions:
+      contents: write
+
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+    steps:
+      - uses: "actions/checkout@v6.0.2"
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Check the tag matches the Makefile version
+        run: |
+          version=$(sed -n 's/^VERSION *:= *//p' Makefile | tr -d '\r')
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::Release tag $TAG does not match VERSION $version in the Makefile"
+            exit 1
+          fi
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config \
+            libgtk-3-dev liblzma-dev libstdc++-12-dev libpulse-dev \
+            patchelf rpm
+
+      - uses: subosito/flutter-action@v2.21.0
+        with:
+          channel: stable
+
+      - name: Build .deb and .rpm
+        run: make release_linux RPMBUILD_FLAGS=--nodeps
+
+      - name: Attach packages to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" releases/*.deb releases/*.rpm --clobber

@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:viam_sdk/protos/app/app.dart';
-import 'package:viam_sdk/viam_sdk.dart';
 
+import '../filter.dart';
+import '../session.dart';
 import 'list_locations.dart';
 import 'settings.dart';
 
 class ListOrgsScreen extends StatefulWidget {
-  final Viam _viam;
+  final ViamSession _session;
 
-  const ListOrgsScreen(this._viam, {super.key});
+  const ListOrgsScreen(this._session, {super.key});
 
   @override
   State<StatefulWidget> createState() => _ListOrgsState();
@@ -16,30 +17,57 @@ class ListOrgsScreen extends StatefulWidget {
 
 class _ListOrgsState extends State<ListOrgsScreen> {
   bool _isLoading = true;
+  Object? _error;
   List<Organization> organizations = [];
   bool _showSettings = false;
+
+  final _filter = TextEditingController();
 
   @override
   void initState() {
     super.initState();
+    _filter.addListener(() => setState(() {}));
     _initState();
   }
 
+  @override
+  void dispose() {
+    _filter.dispose();
+    super.dispose();
+  }
+
   Future<void> _initState() async {
-    final orgs = await widget._viam.appClient.listOrganizations();
-    orgs.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     setState(() {
-      organizations = orgs;
-      _isLoading = false;
+      _isLoading = true;
+      _error = null;
     });
-    if (orgs.length == 1) {
-      return _navigateToOrg(orgs.first);
+    try {
+      final orgs = await widget._session.run(
+        (viam) => viam.appClient.listOrganizations(),
+      );
+      orgs.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      setState(() {
+        organizations = orgs;
+        _isLoading = false;
+      });
+      if (orgs.length == 1) {
+        return _navigateToOrg(orgs.first);
+      }
+    } on SessionExpiredException {
+      if (mounted) await showSessionExpired(context);
+    } catch (err) {
+      setState(() {
+        _error = err;
+        _isLoading = false;
+      });
     }
   }
 
   void _navigateToOrg(Organization org) {
     Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => ListLocationsScreen(widget._viam, org)),
+      MaterialPageRoute(
+        builder: (_) => ListLocationsScreen(widget._session, org),
+      ),
     );
   }
 
@@ -73,16 +101,20 @@ class _ListOrgsState extends State<ListOrgsScreen> {
         children: [
           _isLoading
               ? const Center(child: CircularProgressIndicator.adaptive())
-              : ListView.builder(
-                itemCount: organizations.length,
-                itemBuilder: (_, index) {
-                  final org = organizations[index];
-                  return ListTile(
-                    title: Text(org.name),
-                    onTap: () => _navigateToOrg(org),
-                    trailing: const Icon(Icons.chevron_right),
-                  );
-                },
+              : _error != null
+              ? LoadError(_error!, onRetry: _initState)
+              : FilteredList(
+                controller: _filter,
+                hint: 'Filter organizations',
+                items: [
+                  for (final org in organizations)
+                    if (matchesFilter(org.name, _filter.text))
+                      FilterItem(
+                        org.name,
+                        hasChildren: true,
+                        onTap: () => _navigateToOrg(org),
+                      ),
+                ],
               ),
           if (_showSettings)
             Center(
