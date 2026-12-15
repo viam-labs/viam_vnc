@@ -48,7 +48,52 @@ zip -j viamvnc-windows-x64.zip viamvnc-windows-x64/viamvnc-windows-x64.exe
 cd ..
 ```
 
-### 3. Build the macOS app (needs a Mac)
+### 3. Build the Linux packages
+
+You don't need to build these yourself for a release. When you publish the
+release in step 5, the workflow `Release Linux packages` builds the `.deb` and
+`.rpm` on Ubuntu 22.04 and attaches them. It uses that old Ubuntu so the app
+links against an older glibc and also runs on older distributions, such as
+Debian 12.
+
+To build and test the packages on your own Linux machine first, install the
+build tools.
+
+On Fedora:
+
+```bash
+sudo dnf install clang cmake ninja-build pkgconf-pkg-config gtk3-devel \
+  xz-devel pulseaudio-libs-devel patchelf rpm-build dpkg
+```
+
+On Debian or Ubuntu:
+
+```bash
+sudo apt-get install clang cmake ninja-build pkg-config libgtk-3-dev \
+  liblzma-dev libstdc++-12-dev libpulse-dev patchelf rpm
+```
+
+Then build both packages:
+
+```bash
+make release_linux
+```
+
+This runs `flutter build linux --release`, stages the app under `/opt/viam_vnc`,
+and writes the packages to `releases/`:
+
+- `viam-vnc_<VERSION>-<RELEASE>_amd64.deb`
+- `viam_vnc-<VERSION>-<RELEASE>.<dist>.x86_64.rpm`. `<dist>` is your distribution's tag, such as `fc45`.
+
+To build only one of them, run `make package_deb` or `make package_rpm`.
+Install one to try it with `sudo apt install ./releases/<file>.deb` or
+`sudo dnf install ./releases/<file>.rpm`.
+
+Packages built locally link against your machine's glibc, so they may not run
+on older distributions. Attach the ones the workflow builds to the release, not
+these.
+
+### 4. Build the macOS app (needs a Mac)
 
 This needs a Mac with Xcode, the Apple Developer ID signing certificate, and a
 `notarytool-password` keychain profile. If you don't have one, ask someone who
@@ -59,7 +104,7 @@ make local_release_macos
 cd releases && ditto -c -k --keepParent "Viam VNC.app" viamvnc-macos-arm64.zip
 ```
 
-### 4. Create and publish the release
+### 5. Create and publish the release
 
 Create the release as a draft, attach the files, then publish it.
 `<VERSION>` is the `VERSION` from the `Makefile`.
@@ -79,4 +124,3 @@ isn't `v` plus the `VERSION` in the `Makefile`.
 
 - Upload a file to a published release with `gh release upload v<VERSION> <file>`. Add `--clobber` to replace a file with the same name.
 - Rebuild the Linux packages with `gh workflow run release-linux.yaml -f tag=v<VERSION>`.
-- To build the Linux packages locally instead, run `make release_linux` on Linux. The files land in `releases/`.
