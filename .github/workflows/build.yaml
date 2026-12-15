@@ -1,18 +1,43 @@
 name: Build
 
+# Builds and signs the Windows installer. When a release is published, it also
+# zips the installer and attaches it to the release. Run it by hand with a tag
+# to rebuild the zip for an existing release, or without one for a test build.
 on:
+  release:
+    types: [published]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and attach the zip to, for example v0.2.0. Leave empty for a test build."
+        required: false
 
 jobs:
   build:
     runs-on: windows-latest
 
     permissions:
-      contents: "read"
+      contents: "write"
       id-token: "write"
+
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
 
     steps:
       - uses: "actions/checkout@v6.0.2"
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Check the tag matches the app version
+        if: env.TAG != ''
+        shell: bash
+        run: |
+          make_version=$(sed -n 's/^VERSION *:= *//p' Makefile | tr -d '\r')
+          iss_version=$(sed -n 's/^#define MyAppVersion "\(.*\)"/\1/p' windows_setup.iss | tr -d '\r')
+          if [ "$TAG" != "v$make_version" ] || [ "$TAG" != "v$iss_version" ]; then
+            echo "::error::Release tag $TAG does not match VERSION $make_version in the Makefile and MyAppVersion $iss_version in windows_setup.iss"
+            exit 1
+          fi
 
       - id: auth
         uses: "google-github-actions/auth@v3.0.0"
@@ -88,3 +113,13 @@ jobs:
         with:
           name: viamvnc-windows-x64
           path: releases\viamvnc-windows-x64.exe
+
+      - name: Attach the zip to the release
+        if: env.TAG != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd releases
+          7z a -tzip viamvnc-windows-x64.zip viamvnc-windows-x64.exe
+          gh release upload "$TAG" viamvnc-windows-x64.zip --clobber
