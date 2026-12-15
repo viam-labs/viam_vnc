@@ -5,20 +5,78 @@ A VNC app to connect to Viam machines.
 
 ## Releasing
 
-This process should get cleaned up eventually, but priority is super low.
+A release has three sets of files:
 
-1. Bump version and build number in `pubspec.yaml`
-1. Bump version in `windows_setup.iss`
-1. Bump `VERSION` in the `Makefile`
-1. Run `flutter run -d <PLATFORM>`, where `<PLATFORM>` is `windows` or `macos` or `linux`, depending on your OS
-  1. Click on the `gear` icon and make sure the version matches what you changed it to in step 1
-1. Push to main
-1. From an appropriately provisioned macOS device, run `make local_release_macos`
-  1. Upon completion, zip the `releases/Viam VNC.app` file and name the zip `viamvnc-macos-arm64.zip`
-1. Run the Github workflow `build` to run the Windows builder
-  1. Upon completion, download the built asset
-1. Create a new release named `v<VERSION>`, where `<VERSION>` is the version you set in step 1
-1. When the macOS and Windows builds complete, upload the zips to the newly created release and publish
-1. Publishing starts the Github workflow `Release Linux packages`, which builds the `.deb` and `.rpm` and attaches them to the release
-  1. It fails if the release tag isn't `v` plus the `VERSION` in the `Makefile`
-  1. To rebuild the packages for an existing release, run the workflow by hand with the release tag
+| Platform | File | Built by |
+|----------|------|----------|
+| Windows | `viamvnc-windows-x64.zip` (signed installer) | GitHub workflow `Build`, on a Windows runner |
+| Linux | `viam-vnc_<VERSION>-<RELEASE>_amd64.deb`, `viam_vnc-<VERSION>-<RELEASE>.x86_64.rpm` | GitHub workflow `Release Linux packages`, when the release is published |
+| macOS | `viamvnc-macos-arm64.zip` (signed, notarized app) | `make local_release_macos` on a provisioned Mac |
+
+You can build the Windows and Linux files from any machine with
+[`gh`](https://cli.github.com/) logged in to this repo. Flutter can't
+cross-compile, so the Windows app is built on GitHub's Windows runner and the
+macOS app has to be built on a Mac.
+
+### 1. Bump the version
+
+Set the same version in all three places:
+
+- `version:` in `pubspec.yaml`, also incrementing the build number after the `+` (for example `0.2.0+9` → `0.2.1+10`)
+- `#define MyAppVersion` in `windows_setup.iss`
+- `VERSION` in the `Makefile`. Reset `RELEASE` to `0` for a new version.
+
+Run `flutter run -d <PLATFORM>`, where `<PLATFORM>` is `linux`, `windows` or
+`macos`, depending on your OS. Click the gear icon and check that it shows the
+new version.
+
+Commit and push to `main`.
+
+### 2. Build the Windows installer
+
+```bash
+gh workflow run build.yaml --ref main
+gh run watch "$(gh run list --workflow build.yaml --limit 1 --json databaseId -q '.[0].databaseId')" --exit-status
+```
+
+The workflow builds and signs `viamvnc-windows-x64.exe`. Download it and zip it:
+
+```bash
+mkdir -p releases && cd releases
+gh run download "$(gh run list --workflow build.yaml --limit 1 --json databaseId -q '.[0].databaseId')"
+zip -j viamvnc-windows-x64.zip viamvnc-windows-x64/viamvnc-windows-x64.exe
+cd ..
+```
+
+### 3. Build the macOS app (needs a Mac)
+
+This needs a Mac with Xcode, the Apple Developer ID signing certificate, and a
+`notarytool-password` keychain profile. If you don't have one, ask someone who
+does to run this step, or publish without the macOS file and add it later.
+
+```bash
+make local_release_macos
+cd releases && ditto -c -k --keepParent "Viam VNC.app" viamvnc-macos-arm64.zip
+```
+
+### 4. Create and publish the release
+
+Create the release as a draft, attach the files, then publish it.
+`<VERSION>` is the `VERSION` from the `Makefile`.
+
+```bash
+gh release create v<VERSION> --target main --title v<VERSION> --generate-notes --draft
+gh release upload v<VERSION> releases/viamvnc-windows-x64.zip
+gh release upload v<VERSION> releases/viamvnc-macos-arm64.zip   # if you built it
+gh release edit v<VERSION> --draft=false
+```
+
+Publishing starts the workflow `Release Linux packages`, which builds the
+`.deb` and `.rpm` and attaches them to the release. It fails if the release tag
+isn't `v` plus the `VERSION` in the `Makefile`.
+
+### Adding or rebuilding files after publishing
+
+- Upload a file to a published release with `gh release upload v<VERSION> <file>`. Add `--clobber` to replace a file with the same name.
+- Rebuild the Linux packages with `gh workflow run release-linux.yaml -f tag=v<VERSION>`.
+- To build the Linux packages locally instead, run `make release_linux` on Linux. The files land in `releases/`.
