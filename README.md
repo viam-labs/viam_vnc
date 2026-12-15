@@ -2,138 +2,184 @@
 
 A VNC app to connect to Viam machines.
 
+- [How to prepare a version](#how-to-prepare-a-version)
+- [How to build and test locally](#how-to-build-and-test-locally)
+- [How to package](#how-to-package)
+- [How to tag and publish a release](#how-to-tag-and-publish-a-release)
 
-## Releasing
-
-A release has three sets of files:
-
-| Platform | File | Built by |
-|----------|------|----------|
-| Windows | `viamvnc-windows-x64.zip` (signed installer) | GitHub workflow `Build`, on a Windows runner, when the release is published |
-| Linux | `viam-vnc_<VERSION>-<RELEASE>_amd64.deb`, `viam_vnc-<VERSION>-<RELEASE>.x86_64.rpm` | GitHub workflow `Release Linux packages`, when the release is published |
-| macOS | `viamvnc-macos-arm64.zip` (signed, notarized app) | `make local_release_macos` on a provisioned Mac |
-
-Publishing a release on GitHub builds the Windows and Linux files and attaches
-them to the release, so you can release from any machine with
-[`gh`](https://cli.github.com/) logged in to this repo. Flutter can't
-cross-compile, so the macOS app has to be built on a Mac.
-
-### 1. Bump the version
+## How to prepare a version
 
 Set the same version in all three places:
 
-- `version:` in `pubspec.yaml`, also incrementing the build number after the `+` (for example `0.2.0+9` → `0.2.1+10`)
+- `version:` in `pubspec.yaml`, for example `0.2.0`
 - `#define MyAppVersion` in `windows_setup.iss`
-- `VERSION` in the `Makefile`. Reset `RELEASE` to `0` for a new version.
+- `VERSION` in the `Makefile`. Reset `RELEASE` to `0` for a new version, or increment it to repackage the same version.
 
-Run `flutter run -d <PLATFORM>`, where `<PLATFORM>` is `linux`, `windows` or
-`macos`, depending on your OS. Click the gear icon and check that it shows the
-new version.
+Build and run the app on your platform (see below), click the gear icon, and
+check that it shows the new version. Then commit and push to `main`.
 
-Commit and push to `main`.
+## How to build and test locally
 
-### 2. Test the Windows installer (optional)
+Flutter can't cross-compile, so you can only build the app for the platform
+you're on.
 
-You don't need to build the Windows installer yourself for a release. When you
-publish the release in step 5, the workflow `Build` builds and signs it, zips
-it, and attaches `viamvnc-windows-x64.zip` to the release.
+On every platform you need:
 
-To try the installer before releasing, run the workflow without a tag:
+- [Flutter](https://docs.flutter.dev/get-started/install), stable channel
+- The [Viam CLI](https://docs.viam.com/dev/tools/cli/), logged in with `viam login`. The app uses it to get an access token.
 
-```bash
-gh workflow run build.yaml --ref main
-gh run watch "$(gh run list --workflow build.yaml --limit 1 --json databaseId -q '.[0].databaseId')" --exit-status
-mkdir -p releases && cd releases
-gh run download "$(gh run list --workflow build.yaml --limit 1 --json databaseId -q '.[0].databaseId')"
-cd ..
-```
+### Linux
 
-The signed installer lands in `releases/viamvnc-windows-x64/viamvnc-windows-x64.exe`.
-
-### 3. Build the Linux packages
-
-You don't need to build these yourself for a release. When you publish the
-release in step 5, the workflow `Release Linux packages` builds the `.deb` and
-`.rpm` on Ubuntu 22.04 and attaches them. It uses that old Ubuntu so the app
-links against an older glibc and also runs on older distributions, such as
-Debian 12.
-
-To build and test the packages on your own Linux machine first, install the
-build tools.
+Install the build tools.
 
 On Fedora:
 
 ```bash
 sudo dnf install clang cmake ninja-build pkgconf-pkg-config gtk3-devel \
-  xz-devel pulseaudio-libs-devel patchelf rpm-build dpkg
+  xz-devel pulseaudio-libs-devel
 ```
 
 On Debian or Ubuntu:
 
 ```bash
 sudo apt-get install clang cmake ninja-build pkg-config libgtk-3-dev \
-  liblzma-dev libstdc++-12-dev libpulse-dev patchelf rpm
+  liblzma-dev libstdc++-12-dev libpulse-dev
 ```
 
-Then build both packages:
+To connect to a machine, the app needs [RustDesk](https://rustdesk.com/)
+installed at `/usr/bin/rustdesk`. Install it from RustDesk's `.deb` or `.rpm`.
+
+Run the app with `flutter run -d linux`, or build it with `make build_linux`.
+The build lands in `build/linux/x64/release/bundle/`.
+
+### Windows
+
+Install:
+
+- Visual Studio with the "Desktop development with C++" workload
+- [Go](https://go.dev/dl/) and GNU `make`, to build the hosts updater
+
+The app bundles two programs from `assets/exe/`, which aren't in the repo:
+
+- `hosts_updater.exe`. `make build_windows` builds it from `tools/hosts_updater` and copies it there.
+- `rustdesk.exe`. Download the Windows RustDesk client from [RustDesk's releases](https://github.com/rustdesk/rustdesk/releases) and save it as `assets/exe/rustdesk.exe`.
+
+Then build with `make build_windows`, or run with `flutter run -d windows`. The
+build lands in `build\windows\x64\runner\Release\`.
+
+### macOS
+
+Install Xcode.
+
+The app bundles RustDesk from `assets/macos/RustDesk.zip`, which isn't in the
+repo. Download the macOS RustDesk client from
+[RustDesk's releases](https://github.com/rustdesk/rustdesk/releases), and zip
+`RustDesk.app` into `assets/macos/RustDesk.zip`.
+
+Then build with `make build_macos`, or run with `flutter run -d macos`.
+
+## How to package
+
+A release has these files:
+
+| Platform | File | Package with |
+|----------|------|--------------|
+| Linux | `viam-vnc_<VERSION>-<RELEASE>_amd64.deb` | `make package_deb` |
+| Linux | `viam_vnc-<VERSION>-<RELEASE>.x86_64.rpm` | `make package_rpm` |
+| Windows | `viamvnc-windows-x64.zip`, a signed installer | `make local_release_windows`, or the `Build` workflow |
+| macOS | `viamvnc-macos-arm64.zip`, a signed and notarized app | `make local_release_macos` |
+
+For a release, GitHub builds the Linux and Windows files for you (see
+[How to tag and publish a release](#how-to-tag-and-publish-a-release)). Package
+them locally to test an installer before you release.
+
+### Linux packages
+
+Besides the build tools above, install the packaging tools: `patchelf`,
+`rpm-build` and `dpkg` on Fedora, or `patchelf` and `rpm` on Debian or Ubuntu.
+Then run:
 
 ```bash
 make release_linux
 ```
 
-This runs `flutter build linux --release`, stages the app under `/opt/viam_vnc`,
-and writes the packages to `releases/`:
+This builds the app, stages it under `/opt/viam_vnc`, and writes both packages
+to `releases/`. On Fedora the `.rpm` name also has your distribution's tag, such
+as `fc45`. To build only one, run `make package_deb` or `make package_rpm`.
 
-- `viam-vnc_<VERSION>-<RELEASE>_amd64.deb`
-- `viam_vnc-<VERSION>-<RELEASE>.<dist>.x86_64.rpm`. `<dist>` is your distribution's tag, such as `fc45`.
-
-To build only one of them, run `make package_deb` or `make package_rpm`.
-Install one to try it with `sudo apt install ./releases/<file>.deb` or
+Try one with `sudo apt install ./releases/<file>.deb` or
 `sudo dnf install ./releases/<file>.rpm`.
 
 Packages built locally link against your machine's glibc, so they may not run
-on older distributions. Attach the ones the workflow builds to the release, not
-these.
+on older distributions. Don't attach them to a release; the release workflow
+builds them on Ubuntu 22.04 so they also run on distributions as old as Debian 12.
 
-### 4. Build the macOS app (needs a Mac)
+### Windows installer
+
+`make local_release_windows` builds the app, compiles the installer with
+[Inno Setup 6](https://jrsoftware.org/isinfo.php), and signs it with the code
+signing key in Google Cloud. It needs Inno Setup, Java, and `gcloud` logged in
+with access to the signing key.
+
+Without those, build a signed test installer on GitHub instead. Run the `Build`
+workflow without a tag, then download the result:
+
+```bash
+gh workflow run build.yaml --ref main
+run=$(gh run list --workflow build.yaml --limit 1 --json databaseId -q '.[0].databaseId')
+gh run watch "$run" --exit-status
+gh run download "$run" --dir releases
+```
+
+The installer lands in `releases/viamvnc-windows-x64/viamvnc-windows-x64.exe`.
+
+### macOS app
 
 This needs a Mac with Xcode, the Apple Developer ID signing certificate, and a
-`notarytool-password` keychain profile. If you don't have one, ask someone who
-does to run this step, or publish without the macOS file and add it later.
+`notarytool-password` keychain profile.
 
 ```bash
 make local_release_macos
 cd releases && ditto -c -k --keepParent "Viam VNC.app" viamvnc-macos-arm64.zip
 ```
 
-### 5. Create and publish the release
+## How to tag and publish a release
 
-`<VERSION>` is the `VERSION` from the `Makefile`. Without a macOS app,
-create and publish the release in one command:
+Publish the release from any machine with [`gh`](https://cli.github.com/)
+logged in to this repo. `<VERSION>` is the `VERSION` from the `Makefile`.
 
 ```bash
 gh release create v<VERSION> --target main --title v<VERSION> --generate-notes
 ```
 
-If you built the macOS app, instead create the release as a draft, attach the
-app, then publish it:
+This creates the tag `v<VERSION>` on `main` and publishes the release.
+Publishing starts two workflows, which build the files and attach them to the
+release in a few minutes:
+
+| Workflow | File | Runs on |
+|----------|------|---------|
+| `Build` (`.github/workflows/build.yaml`) | `viamvnc-windows-x64.zip` | Windows |
+| `Release Linux packages` (`.github/workflows/release-linux.yaml`) | `.deb` and `.rpm` | Ubuntu 22.04 |
+
+Each one fails if the tag doesn't match the version you set in
+[How to prepare a version](#how-to-prepare-a-version): `Build` checks the
+`Makefile` and `windows_setup.iss`, and `Release Linux packages` checks the
+`Makefile`. Watch them with `gh run list --limit 3`.
+
+No workflow builds the macOS app. If you packaged it, attach it yourself:
 
 ```bash
-gh release create v<VERSION> --target main --title v<VERSION> --generate-notes --draft
 gh release upload v<VERSION> releases/viamvnc-macos-arm64.zip
-gh release edit v<VERSION> --draft=false
 ```
 
-Publishing starts two workflows, which attach their files to the release in a
-few minutes:
+### Rebuilding files for a published release
 
-- `Build` attaches `viamvnc-windows-x64.zip`. It fails if the release tag isn't `v` plus the version in both the `Makefile` and `windows_setup.iss`.
-- `Release Linux packages` attaches the `.deb` and `.rpm`. It fails if the release tag isn't `v` plus the `VERSION` in the `Makefile`.
+Run a workflow by hand with the release tag. It replaces the file on the
+release:
 
-Watch them with `gh run list --limit 3`.
+```bash
+gh workflow run build.yaml -f tag=v<VERSION>            # Windows zip
+gh workflow run release-linux.yaml -f tag=v<VERSION>    # .deb and .rpm
+```
 
-### Adding or rebuilding files after publishing
-
-- Upload a file to a published release with `gh release upload v<VERSION> <file>`. Add `--clobber` to replace a file with the same name.
-- Rebuild the Windows zip with `gh workflow run build.yaml -f tag=v<VERSION>`.
-- Rebuild the Linux packages with `gh workflow run release-linux.yaml -f tag=v<VERSION>`.
+To replace any other file, use `gh release upload v<VERSION> <file> --clobber`.
