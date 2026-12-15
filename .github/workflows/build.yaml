@@ -60,6 +60,10 @@ jobs:
         run: |
           curl -L -o assets/exe/rustdesk.exe ${{ vars.VNC_VIEWER_DOWNLOAD_URL }}
 
+      # flutter-action's setup script needs unzip, which the Windows runner image no longer ships
+      - name: Install unzip
+        run: choco install unzip -y --no-progress
+
       - uses: subosito/flutter-action@v2.21.0
         with:
           channel: stable
